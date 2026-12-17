@@ -1,14 +1,16 @@
 (function() {
-  const select = document.getElementById('city-select');
   const container = document.getElementById('player-container');
   const title = document.getElementById('city-title');
+  const pickerMount = document.getElementById('camera-picker');
   let currentHls = null;
   let currentVideo = null;
   let streams = [];
+  let currentIndex = 0;
   let audioCtx = null;
   let audioSource = null;
   let gainNode = null;
-  let isMuted = true;
+  let isMuted = false;
+  let audioUnlocked = false;
   let useNativeAudio = false;
   let ambience = null;
   let ambientGain = null;
@@ -16,6 +18,10 @@
   let ambientWanted = false;
   let ambientType = 'city';
   let liveAudioEnabled = true;
+  let fatalCount = 0;
+  let iosVideoFs = false;
+
+  try { isMuted = localStorage.getItem('ambicity.muted') === '1'; } catch(e) {}
 
   const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 
@@ -275,34 +281,80 @@
     return { output, start, stop };
   }
 
+  const poster = document.createElement('div');
+  poster.className = 'cam-poster';
+  container.appendChild(poster);
+
   const controlsBar = document.createElement('div');
   controlsBar.className = 'bottom-controls';
   controlsBar.innerHTML = `
-    <button id="btn-pause" class="control-btn" title="Pause/Play">
+    <button id="btn-pause" class="control-btn" type="button" title="Pause/Play" aria-label="Pause or play">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
     </button>
-    <button id="btn-mute" class="control-btn" title="Toggle Sound">
+    <button id="btn-mute" class="control-btn" type="button" title="Toggle Sound" aria-label="Toggle sound" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+    </button>
+    <button id="btn-fullscreen" class="control-btn" type="button" title="Fullscreen" aria-label="Toggle fullscreen">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
     </button>
   `;
   container.appendChild(controlsBar);
 
   const btnPause = document.getElementById('btn-pause');
   const btnMute = document.getElementById('btn-mute');
+  const btnFullscreen = document.getElementById('btn-fullscreen');
 
   const svgPause = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
   const svgPlay = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
   const svgMuteOn = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>`;
   const svgMuteOff = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
+  const svgFsOn = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
+  const svgFsOff = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
 
   function updateControls() {
     if (!currentVideo) return;
     btnPause.innerHTML = currentVideo.paused ? svgPlay : svgPause;
     btnMute.innerHTML = isMuted ? svgMuteOff : svgMuteOn;
+    btnMute.setAttribute('aria-pressed', String(!isMuted));
   }
+
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function updateFsIcon() {
+    const active = !!fsElement() || iosVideoFs;
+    btnFullscreen.innerHTML = active ? svgFsOff : svgFsOn;
+    btnFullscreen.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+  }
+
+  function toggleFullscreen() {
+    if (fsElement()) {
+      if (document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      return;
+    }
+    if (iosVideoFs) {
+      try { currentVideo.webkitExitFullscreen(); } catch(e) {}
+      return;
+    }
+    const el = document.documentElement;
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(()=>{});
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
+    } else if (currentVideo && currentVideo.webkitEnterFullscreen) {
+      try { currentVideo.webkitEnterFullscreen(); } catch(e) {}
+    }
+  }
+
+  document.addEventListener('fullscreenchange', updateFsIcon);
+  document.addEventListener('webkitfullscreenchange', updateFsIcon);
+  btnFullscreen.addEventListener('click', toggleFullscreen);
 
   function setMuted(m) {
     isMuted = m;
+    try { localStorage.setItem('ambicity.muted', m ? '1' : '0'); } catch(e) {}
     if (useNativeAudio) {
       if (currentVideo) currentVideo.muted = m || !liveAudioEnabled;
     } else if (gainNode && audioCtx) {
@@ -399,6 +451,7 @@
 
   function startPlayback() {
     if (!currentVideo) return;
+    audioUnlocked = true;
     ensureAudio();
     currentVideo.play().catch(()=>{});
     syncAmbient();
@@ -421,20 +474,94 @@
   btnMute.addEventListener('click', () => {
     if (!currentVideo) return;
     ensureAudio();
+    const firstGesture = !audioUnlocked;
+    audioUnlocked = true;
     setMuted(!isMuted);
+    if (firstGesture && currentVideo.paused) startPlayback();
   });
+
+  const picker = document.createElement('div');
+  picker.className = 'cam-picker';
+  const pickerBtn = document.createElement('button');
+  pickerBtn.type = 'button';
+  pickerBtn.className = 'cam-picker-btn';
+  pickerBtn.setAttribute('aria-haspopup', 'listbox');
+  pickerBtn.setAttribute('aria-expanded', 'false');
+  pickerBtn.innerHTML = `
+    <img class="cam-picker-thumb" alt="" referrerpolicy="no-referrer">
+    <span class="cam-picker-name"></span>
+    <svg class="cam-picker-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+  `;
+  const pickerPanel = document.createElement('div');
+  pickerPanel.className = 'cam-picker-panel';
+  pickerPanel.setAttribute('role', 'listbox');
+  pickerPanel.hidden = true;
+  picker.appendChild(pickerBtn);
+  picker.appendChild(pickerPanel);
+  pickerMount.appendChild(picker);
+
+  let pickerOpen = false;
+  function setPickerOpen(o) {
+    pickerOpen = o;
+    pickerPanel.hidden = !o;
+    pickerBtn.setAttribute('aria-expanded', String(o));
+  }
+  pickerBtn.addEventListener('click', () => setPickerOpen(!pickerOpen));
+  document.addEventListener('click', (e) => {
+    if (pickerOpen && !picker.contains(e.target)) setPickerOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pickerOpen) setPickerOpen(false);
+  });
+
+  function buildPickerOptions() {
+    pickerPanel.innerHTML = '';
+    streams.forEach((cam, i) => {
+      const opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'cam-option';
+      opt.setAttribute('role', 'option');
+      opt.setAttribute('aria-selected', 'false');
+      const img = document.createElement('img');
+      img.className = 'cam-option-thumb';
+      img.alt = '';
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.src = cam.thumbnail || '';
+      const name = document.createElement('span');
+      name.className = 'cam-option-name';
+      name.textContent = cam.city;
+      opt.appendChild(img);
+      opt.appendChild(name);
+      opt.addEventListener('click', () => {
+        setPickerOpen(false);
+        playCamera(i);
+      });
+      pickerPanel.appendChild(opt);
+    });
+  }
+
+  function refreshPicker() {
+    const cam = streams[currentIndex];
+    if (!cam) return;
+    pickerBtn.querySelector('.cam-picker-thumb').src = cam.thumbnail || '';
+    pickerBtn.querySelector('.cam-picker-name').textContent = cam.city;
+    pickerPanel.querySelectorAll('.cam-option').forEach((o, i) => {
+      o.setAttribute('aria-selected', String(i === currentIndex));
+    });
+  }
 
   fetch('/streams.json')
     .then(r => r.json())
     .then(data => {
       streams = data;
-      streams.forEach((camera, index) => {
-        const option = document.createElement('option');
-        option.value = index;
-        option.textContent = camera.city;
-        select.appendChild(option);
-      });
-      if (streams.length > 0) playCamera(0);
+      buildPickerOptions();
+      let start = 0;
+      try {
+        const s = parseInt(localStorage.getItem('ambicity.cam'), 10);
+        if (!isNaN(s) && s >= 0 && s < streams.length) start = s;
+      } catch(e) {}
+      if (streams.length > 0) playCamera(start);
     });
 
   function cleanup() {
@@ -442,7 +569,6 @@
     ambientWanted = false;
     ambientType = 'city';
     liveAudioEnabled = true;
-    isMuted = true;
     useNativeAudio = false;
     if (currentHls) { currentHls.destroy(); currentHls = null; }
     if (currentVideo) {
@@ -463,17 +589,20 @@
     const camera = streams[index];
     if (!camera) return;
 
+    currentIndex = index;
+    try { localStorage.setItem('ambicity.cam', String(index)); } catch(e) {}
+
     cleanup();
+    fatalCount = 0;
     title.textContent = camera.city;
     title.style.opacity = '1';
+    poster.style.backgroundImage = camera.thumbnail ? 'url("' + camera.thumbnail + '")' : 'none';
 
     const video = document.createElement('video');
     video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
     video.setAttribute('muted', '');
     video.setAttribute('preload', 'auto');
-    video.style.width = '100%';
-    video.style.height = '100%';
-    video.style.objectFit = 'cover';
     container.appendChild(video);
     currentVideo = video;
 
@@ -492,15 +621,15 @@
     const hlsSupported = !!(Hls && Hls.isSupported());
     useNativeAudio = isSafari || !hlsSupported;
 
-    const overlay = document.createElement('div');
-    overlay.className = 'play-overlay';
-    overlay.innerHTML = '<button class="play-btn">Play</button>';
-    container.appendChild(overlay);
-
-    overlay.querySelector('.play-btn').addEventListener('click', function() {
-      isMuted = false;
-      startPlayback();
-    });
+    if (!audioUnlocked) {
+      const overlay = document.createElement('div');
+      overlay.className = 'play-overlay';
+      overlay.innerHTML = '<button class="play-btn" type="button">Play</button>';
+      container.appendChild(overlay);
+      overlay.querySelector('.play-btn').addEventListener('click', function() {
+        startPlayback();
+      });
+    }
 
     video.addEventListener('play', () => {
       container.classList.add('playing');
@@ -528,7 +657,13 @@
       }
     };
     video.addEventListener('canplay', restoreGain);
-    video.addEventListener('playing', restoreGain);
+    video.addEventListener('playing', () => {
+      fatalCount = 0;
+      restoreGain();
+    });
+
+    video.addEventListener('webkitbeginfullscreen', () => { iosVideoFs = true; updateFsIcon(); });
+    video.addEventListener('webkitendfullscreen', () => { iosVideoFs = false; updateFsIcon(); });
 
     const apiUrl = `/api/get-stream?source=${camera.source}&sourceParams=${encodeURIComponent(JSON.stringify(camera.sourceParams))}`;
 
@@ -580,9 +715,14 @@
               currentHls.recoverMediaError();
               break;
             default:
-              cleanup();
-              title.textContent = camera.city;
-              title.style.opacity = '1';
+              fatalCount++;
+              if (fatalCount < 3) {
+                playCamera(currentIndex);
+              } else {
+                cleanup();
+                title.textContent = camera.city;
+                title.style.opacity = '1';
+              }
           }
         }
       });
@@ -591,9 +731,11 @@
       video.src = apiUrl;
     }
 
+    refreshPicker();
+    if (audioUnlocked) startPlayback();
     updateControls();
+    updateFsIcon();
   }
 
-  select.addEventListener('change', function() { playCamera(this.value); });
   window.addEventListener('beforeunload', cleanup);
 })();
