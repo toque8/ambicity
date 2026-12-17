@@ -14,6 +14,7 @@
   let ambientGain = null;
   let ambientVolume = 0.6;
   let ambientWanted = false;
+  let liveAudioEnabled = true;
 
   const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 
@@ -323,9 +324,9 @@
   function setMuted(m) {
     isMuted = m;
     if (useNativeAudio) {
-      if (currentVideo) currentVideo.muted = m;
+      if (currentVideo) currentVideo.muted = m || !liveAudioEnabled;
     } else if (gainNode && audioCtx) {
-      gainNode.gain.setTargetAtTime(m ? 0 : 1.0, audioCtx.currentTime, 0.05);
+      gainNode.gain.setTargetAtTime(m ? 0 : (liveAudioEnabled ? 1.0 : 0), audioCtx.currentTime, 0.05);
     }
     if (ambientGain && audioCtx) {
       ambientGain.gain.setTargetAtTime(m ? 0 : ambientVolume, audioCtx.currentTime, 0.05);
@@ -359,7 +360,7 @@
   function initAudioShadow(video) {
     cleanupAudio();
     if (useNativeAudio) {
-      video.muted = isMuted;
+      video.muted = isMuted || !liveAudioEnabled;
       video.volume = 1;
     } else {
       try {
@@ -370,14 +371,14 @@
         audioSource = audioCtx.createMediaElementSource(video);
         gainNode = audioCtx.createGain();
         gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
-        gainNode.gain.linearRampToValueAtTime(isMuted ? 0 : 1.0, audioCtx.currentTime + 0.3);
+        gainNode.gain.linearRampToValueAtTime(isMuted ? 0 : (liveAudioEnabled ? 1.0 : 0), audioCtx.currentTime + 0.3);
         audioSource.connect(gainNode);
         gainNode.connect(audioCtx.destination);
         video.muted = false;
         video.volume = 1;
       } catch(e) {
         useNativeAudio = true;
-        video.muted = isMuted;
+        video.muted = isMuted || !liveAudioEnabled;
         video.volume = 1;
       }
     }
@@ -399,7 +400,7 @@
 
   function ensureAudio() {
     if (!currentVideo) return;
-    if (useNativeAudio) currentVideo.muted = isMuted;
+    if (useNativeAudio) currentVideo.muted = isMuted || !liveAudioEnabled;
     if (audioCtx) {
       if (audioCtx.state === 'suspended') audioCtx.resume();
       return;
@@ -459,6 +460,7 @@
   function cleanup() {
     cleanupAudio();
     ambientWanted = false;
+    liveAudioEnabled = true;
     isMuted = true;
     useNativeAudio = false;
     if (currentHls) { currentHls.destroy(); currentHls = null; }
@@ -501,6 +503,7 @@
       const v = Number(camera.ambient.volume);
       ambientVolume = isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.6;
     }
+    liveAudioEnabled = camera.liveAudio !== false;
 
     const Hls = window.Hls;
     const hlsSupported = !!(Hls && Hls.isSupported());
@@ -531,13 +534,13 @@
     video.addEventListener('volumechange', updateControls);
 
     video.addEventListener('waiting', () => {
-      if (!isMuted && !useNativeAudio && gainNode && audioCtx && audioCtx.state === 'running') {
+      if (!isMuted && liveAudioEnabled && !useNativeAudio && gainNode && audioCtx && audioCtx.state === 'running') {
         gainNode.gain.setTargetAtTime(0.3, audioCtx.currentTime, 0.1);
       }
     });
 
     const restoreGain = () => {
-      if (!isMuted && !useNativeAudio && gainNode && audioCtx) {
+      if (!isMuted && liveAudioEnabled && !useNativeAudio && gainNode && audioCtx) {
         gainNode.gain.setTargetAtTime(1.0, audioCtx.currentTime, 0.1);
       }
     };
