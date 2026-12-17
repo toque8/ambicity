@@ -8,6 +8,10 @@
       "referer": "https://www.earthcam.com/",
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     },
+    "ambient": {
+      "type": "city",
+      "volume": 0.6
+    },
     "thumbnail": "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1600&q=80"
   },
   {
