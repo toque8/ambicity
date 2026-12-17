@@ -1,4 +1,3 @@
-// public/player.js
 (function() {
   const select = document.getElementById('city-select');
   const container = document.getElementById('player-container');
@@ -9,6 +8,10 @@
   let audioCtx = null;
   let audioSource = null;
   let gainNode = null;
+  let isMuted = true;
+  let useNativeAudio = false;
+
+  const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 
   const controlsBar = document.createElement('div');
   controlsBar.className = 'bottom-controls';
@@ -33,35 +36,18 @@
   function updateControls() {
     if (!currentVideo) return;
     btnPause.innerHTML = currentVideo.paused ? svgPlay : svgPause;
-    const isMuted = gainNode ? gainNode.gain.value === 0 : true;
     btnMute.innerHTML = isMuted ? svgMuteOff : svgMuteOn;
   }
 
-  btnPause.addEventListener('click', () => {
-    if (!currentVideo) return;
-    currentVideo.paused ? currentVideo.play().catch(()=>{}) : currentVideo.pause();
+  function setMuted(m) {
+    isMuted = m;
+    if (useNativeAudio) {
+      if (currentVideo) currentVideo.muted = m;
+    } else if (gainNode && audioCtx) {
+      gainNode.gain.setTargetAtTime(m ? 0 : 1.0, audioCtx.currentTime, 0.05);
+    }
     updateControls();
-  });
-
-  btnMute.addEventListener('click', () => {
-    if (!gainNode) return;
-    const isMuted = gainNode.gain.value === 0;
-    gainNode.gain.setTargetAtTime(isMuted ? 1.0 : 0, audioCtx.currentTime, 0.05);
-    updateControls();
-  });
-
-  fetch('/streams.json')
-    .then(r => r.json())
-    .then(data => {
-      streams = data;
-      streams.forEach((camera, index) => {
-        const option = document.createElement('option');
-        option.value = index;
-        option.textContent = camera.city;
-        select.appendChild(option);
-      });
-      if (streams.length > 0) playCamera(0);
-    });
+  }
 
   function cleanupAudio() {
     if (audioSource) {
@@ -78,8 +64,89 @@
     }
   }
 
+  function initAudioShadow(video) {
+    cleanupAudio();
+    if (useNativeAudio) {
+      video.muted = isMuted;
+      video.volume = 1;
+      return;
+    }
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({
+        latencyHint: 'playback',
+        sampleRate: 48000
+      });
+      audioSource = audioCtx.createMediaElementSource(video);
+      gainNode = audioCtx.createGain();
+      gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+      gainNode.gain.linearRampToValueAtTime(isMuted ? 0 : 1.0, audioCtx.currentTime + 0.3);
+      audioSource.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      video.muted = false;
+      video.volume = 1;
+    } catch(e) {
+      useNativeAudio = true;
+      video.muted = isMuted;
+      video.volume = 1;
+    }
+  }
+
+  function ensureAudio() {
+    if (!currentVideo) return;
+    if (useNativeAudio) {
+      currentVideo.muted = isMuted;
+      return;
+    }
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    initAudioShadow(currentVideo);
+  }
+
+  function startPlayback() {
+    if (!currentVideo) return;
+    ensureAudio();
+    currentVideo.play().catch(()=>{});
+    const ov = container.querySelector('.play-overlay');
+    if (ov) ov.remove();
+    container.classList.add('playing');
+    updateControls();
+  }
+
+  btnPause.addEventListener('click', () => {
+    if (!currentVideo) return;
+    if (currentVideo.paused) {
+      startPlayback();
+    } else {
+      currentVideo.pause();
+    }
+    updateControls();
+  });
+
+  btnMute.addEventListener('click', () => {
+    if (!currentVideo) return;
+    ensureAudio();
+    setMuted(!isMuted);
+  });
+
+  fetch('/streams.json')
+    .then(r => r.json())
+    .then(data => {
+      streams = data;
+      streams.forEach((camera, index) => {
+        const option = document.createElement('option');
+        option.value = index;
+        option.textContent = camera.city;
+        select.appendChild(option);
+      });
+      if (streams.length > 0) playCamera(0);
+    });
+
   function cleanup() {
     cleanupAudio();
+    isMuted = true;
+    useNativeAudio = false;
     if (currentHls) { currentHls.destroy(); currentHls = null; }
     if (currentVideo) {
       currentVideo.pause();
@@ -95,33 +162,6 @@
     updateControls();
   }
 
-  function initAudioShadow(video) {
-    cleanupAudio();
-
-    try {
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)({
-        latencyHint: 'playback',
-        sampleRate: 48000
-      });
-
-      audioSource = audioCtx.createMediaElementSource(video);
-      gainNode = audioCtx.createGain();
-
-      gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
-      gainNode.gain.linearRampToValueAtTime(1.0, audioCtx.currentTime + 0.3);
-
-      audioSource.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-
-      video.muted = false;
-      video.volume = 1;
-
-    } catch(e) {
-      console.warn('AudioContext не поддерживается:', e);
-      if (video) video.muted = false;
-    }
-  }
-
   function playCamera(index) {
     const camera = streams[index];
     if (!camera) return;
@@ -132,7 +172,6 @@
 
     const video = document.createElement('video');
     video.setAttribute('playsinline', '');
-    video.setAttribute('autoplay', '');
     video.setAttribute('muted', '');
     video.setAttribute('preload', 'auto');
     video.style.width = '100%';
@@ -141,50 +180,47 @@
     container.appendChild(video);
     currentVideo = video;
 
+    const Hls = window.Hls;
+    const hlsSupported = !!(Hls && Hls.isSupported());
+    useNativeAudio = isSafari || !hlsSupported;
+
     const overlay = document.createElement('div');
     overlay.className = 'play-overlay';
     overlay.innerHTML = '<button class="play-btn">Play</button>';
     container.appendChild(overlay);
 
     overlay.querySelector('.play-btn').addEventListener('click', function() {
-      initAudioShadow(video);
-      video.play().catch(e => console.log('Play error:', e));
-      container.classList.add('playing');
-      this.parentElement.remove();
-      updateControls();
+      isMuted = false;
+      startPlayback();
     });
 
     video.addEventListener('play', () => {
-      const ov = container.querySelector('.play-overlay');
-      if (ov) ov.remove();
       container.classList.add('playing');
       title.style.opacity = '0';
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
       updateControls();
-
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
     });
 
     video.addEventListener('pause', updateControls);
     video.addEventListener('volumechange', updateControls);
 
     video.addEventListener('waiting', () => {
-      if (audioCtx && audioCtx.state === 'running' && gainNode) {
+      if (!isMuted && !useNativeAudio && gainNode && audioCtx && audioCtx.state === 'running') {
         gainNode.gain.setTargetAtTime(0.3, audioCtx.currentTime, 0.1);
       }
     });
 
-    video.addEventListener('canplay', () => {
-      if (gainNode) {
+    const restoreGain = () => {
+      if (!isMuted && !useNativeAudio && gainNode && audioCtx) {
         gainNode.gain.setTargetAtTime(1.0, audioCtx.currentTime, 0.1);
       }
-    });
+    };
+    video.addEventListener('canplay', restoreGain);
+    video.addEventListener('playing', restoreGain);
 
     const apiUrl = `/api/get-stream?source=${camera.source}&sourceParams=${encodeURIComponent(JSON.stringify(camera.sourceParams))}`;
 
-    const Hls = window.Hls;
-    if (Hls && Hls.isSupported()) {
+    if (hlsSupported) {
       currentHls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
@@ -224,19 +260,26 @@
       currentHls.on(Hls.Events.ERROR, function(event, data) {
         if (data.fatal) {
           switch(data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR: currentHls.startLoad(); break;
-            case Hls.ErrorTypes.MEDIA_ERROR: currentHls.recoverMediaError(); break;
-            default: cleanup(); title.textContent = camera.city; title.style.opacity = '1';
+            case Hls.ErrorTypes.NETWORK_ERROR:
+              currentHls.loadSource(apiUrl);
+              currentHls.startLoad();
+              break;
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              currentHls.recoverMediaError();
+              break;
+            default:
+              cleanup();
+              title.textContent = camera.city;
+              title.style.opacity = '1';
           }
         }
       });
 
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = apiUrl;
-      video.addEventListener('loadedmetadata', () => {
-        video.play().catch(()=>{});
-      });
     }
+
+    updateControls();
   }
 
   select.addEventListener('change', function() { playCamera(this.value); });
