@@ -24,7 +24,7 @@
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     },
     "ambient": {
-      "type": "city",
+      "type": "harbor",
       "volume": 0.6
     },
     "liveAudio": false,
