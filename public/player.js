@@ -14,11 +14,12 @@
   let ambientGain = null;
   let ambientVolume = 0.6;
   let ambientWanted = false;
+  let ambientType = 'city';
   let liveAudioEnabled = true;
 
   const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 
-  function createCityAmbience(ctx) {
+  function createAmbience(ctx, preset) {
     const SR = ctx.sampleRate;
     const cache = {};
     const output = ctx.createGain();
@@ -28,9 +29,6 @@
     let nodes = [];
     let timers = [];
     let live = new Set();
-    let tireGain = null;
-    let tireFilter = null;
-    const tireBase = 0.018;
 
     function noiseBuffer(color, seconds) {
       const key = color + '_' + seconds;
@@ -213,23 +211,6 @@
       }
     }
 
-    function passBy(t) {
-      if (!tireGain || !tireFilter) return;
-      const up = 1.5 + Math.random() * 1.5;
-      const down = 2.5 + Math.random() * 2.0;
-      const peak = tireBase * (1.5 + Math.random() * 0.8);
-      const g = tireGain.gain;
-      g.cancelScheduledValues(t);
-      g.setValueAtTime(g.value, t);
-      g.linearRampToValueAtTime(peak, t + up);
-      g.linearRampToValueAtTime(tireBase, t + up + down);
-      const f = tireFilter.frequency;
-      f.cancelScheduledValues(t);
-      f.setValueAtTime(f.value, t);
-      f.linearRampToValueAtTime(900 + Math.random() * 300, t + up);
-      f.linearRampToValueAtTime(650, t + up + down);
-    }
-
     function schedule(fn, firstLo, firstHi, lo, hi) {
       const arm = (a, b) => {
         const id = setTimeout(() => {
@@ -245,29 +226,30 @@
     function start() {
       if (running) return;
       running = true;
-      const bed = layer('brown', 10, 'lowpass', 110, 0.5, 0.32);
-      lfo(0.05, 0.05, bed.g.gain);
-      lfo(0.083, 0.03, bed.g.gain);
-      const tires = layer('pink', 8, 'bandpass', 650, 0.6, tireBase);
-      tireGain = tires.g;
-      tireFilter = tires.f;
-      lfo(0.07, 0.006, tires.g.gain);
-      const cafe = layer('pink', 12, 'bandpass', 480, 1.1, 0.024);
-      lfo(0.19, 0.009, cafe.g.gain);
-      lfo(0.31, 0.006, cafe.g.gain);
-      lfo(2.3, 0.004, cafe.g.gain);
+      if (preset === 'harbor') {
+        layer('brown', 12, 'lowpass', 90, 0.5, 0.24);
+        const wind = layer('pink', 10, 'bandpass', 500, 0.4, 0.02);
+        lfo(0.06, 0.008, wind.g.gain);
+        lfo(0.045, 120, wind.f.frequency);
+      } else {
+        layer('brown', 10, 'lowpass', 110, 0.5, 0.32);
+        layer('pink', 8, 'bandpass', 650, 0.6, 0.018);
+        const cafe = layer('pink', 12, 'bandpass', 480, 1.1, 0.024);
+        lfo(0.19, 0.009, cafe.g.gain);
+        lfo(0.31, 0.006, cafe.g.gain);
+        lfo(2.3, 0.004, cafe.g.gain);
+        schedule(() => {
+          const ht = ctx.currentTime + 0.05;
+          horn(ht);
+          if (Math.random() < 0.25) horn(ht + 0.4 + Math.random() * 0.35);
+        }, 8000, 20000, 20000, 60000);
+        schedule(() => clink(ctx.currentTime + 0.03), 6000, 15000, 12000, 35000);
+        schedule(() => siren(ctx.currentTime + 0.05), 45000, 120000, 90000, 240000);
+      }
       const t = ctx.currentTime;
       output.gain.cancelScheduledValues(t);
       output.gain.setValueAtTime(0, t);
       output.gain.linearRampToValueAtTime(0.8, t + 1.2);
-      schedule(() => passBy(ctx.currentTime + 0.02), 4000, 10000, 9000, 22000);
-      schedule(() => {
-        const ht = ctx.currentTime + 0.05;
-        horn(ht);
-        if (Math.random() < 0.25) horn(ht + 0.4 + Math.random() * 0.35);
-      }, 8000, 20000, 20000, 60000);
-      schedule(() => clink(ctx.currentTime + 0.03), 6000, 15000, 12000, 35000);
-      schedule(() => siren(ctx.currentTime + 0.05), 45000, 120000, 90000, 240000);
     }
 
     function stop() {
@@ -283,8 +265,6 @@
       sources = [];
       nodes = [];
       live = new Set();
-      tireGain = null;
-      tireFilter = null;
       setTimeout(() => {
         os.forEach(s => { try { s.stop(); } catch(e) {} });
         on.forEach(n => { try { n.disconnect(); } catch(e) {} });
@@ -390,7 +370,7 @@
         ambientGain = audioCtx.createGain();
         ambientGain.gain.value = isMuted ? 0 : ambientVolume;
         ambientGain.connect(audioCtx.destination);
-        ambience = createCityAmbience(audioCtx);
+        ambience = createAmbience(audioCtx, ambientType);
         ambience.output.connect(ambientGain);
       } catch(e) {
         ambience = null;
@@ -460,6 +440,7 @@
   function cleanup() {
     cleanupAudio();
     ambientWanted = false;
+    ambientType = 'city';
     liveAudioEnabled = true;
     isMuted = true;
     useNativeAudio = false;
@@ -497,9 +478,11 @@
     currentVideo = video;
 
     ambientWanted = false;
+    ambientType = 'city';
     ambientVolume = 0.6;
-    if (camera.ambient && camera.ambient.type === 'city') {
+    if (camera.ambient && (camera.ambient.type === 'city' || camera.ambient.type === 'harbor')) {
       ambientWanted = true;
+      ambientType = camera.ambient.type;
       const v = Number(camera.ambient.volume);
       ambientVolume = isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.6;
     }
