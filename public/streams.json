@@ -23,6 +23,11 @@
       "referer": "https://www.earthcam.com/",
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     },
+    "ambient": {
+      "type": "city",
+      "volume": 0.6
+    },
+    "liveAudio": false,
     "thumbnail": "https://static.earthcam.com/camshots/512x288/9d3fa50984a3a409c02a5d048b277414.jpg"
   }
 ]
