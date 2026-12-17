@@ -9,5 +9,16 @@
       "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
     },
     "thumbnail": "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1600&q=80"
+  },
+  {
+    "id": "wtc-skyline",
+    "city": "World Trade Center, NYC",
+    "source": "hls",
+    "sourceParams": {
+      "url": "https://videos3.earthcam.com/fecnetwork/10874.flv/playlist.m3u8",
+      "referer": "https://www.earthcam.com/",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    },
+    "thumbnail": "https://static.earthcam.com/camshots/512x288/9d3fa50984a3a409c02a5d048b277414.jpg"
   }
 ]
