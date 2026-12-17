@@ -27,9 +27,9 @@
     let nodes = [];
     let timers = [];
     let live = new Set();
-    let hissGain = null;
-    let hissFilter = null;
-    const hissBase = 0.05;
+    let tireGain = null;
+    let tireFilter = null;
+    const tireBase = 0.018;
 
     function noiseBuffer(color, seconds) {
       const key = color + '_' + seconds;
@@ -112,17 +112,17 @@
     }
 
     function horn(t) {
-      const f = 240 + Math.random() * 220;
+      const f = 230 + Math.random() * 180;
       const o1 = ctx.createOscillator();
       o1.type = 'sawtooth';
       o1.frequency.value = f;
       const o2 = ctx.createOscillator();
       o2.type = 'square';
-      o2.frequency.value = f * (1.003 + Math.random() * 0.006);
+      o2.frequency.value = f * (1.003 + Math.random() * 0.005);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 650 + Math.random() * 450;
-      lp.Q.value = 0.7;
+      lp.frequency.value = 500 + Math.random() * 300;
+      lp.Q.value = 0.6;
       const g = ctx.createGain();
       g.gain.value = 0;
       const p = makePan();
@@ -131,10 +131,10 @@
       lp.connect(g);
       g.connect(p);
       p.connect(output);
-      const dur = 0.16 + Math.random() * 0.5;
-      const peak = 0.05 + Math.random() * 0.07;
-      const atk = 0.03 + Math.random() * 0.05;
-      const rel = 0.15 + Math.random() * 0.3;
+      const dur = 0.15 + Math.random() * 0.4;
+      const peak = 0.03 + Math.random() * 0.025;
+      const atk = 0.04 + Math.random() * 0.05;
+      const rel = 0.2 + Math.random() * 0.3;
       g.gain.setValueAtTime(0, t);
       g.gain.linearRampToValueAtTime(peak, t + atk);
       g.gain.setValueAtTime(peak, t + dur);
@@ -150,16 +150,16 @@
     function siren(t) {
       const o = ctx.createOscillator();
       o.type = 'triangle';
-      o.frequency.setValueAtTime(520 + Math.random() * 260, t);
+      o.frequency.setValueAtTime(500 + Math.random() * 240, t);
       const l = ctx.createOscillator();
-      l.frequency.value = 0.14 + Math.random() * 0.12;
+      l.frequency.value = 0.13 + Math.random() * 0.1;
       const lg = ctx.createGain();
-      lg.gain.value = 110 + Math.random() * 90;
+      lg.gain.value = 100 + Math.random() * 80;
       l.connect(lg);
       lg.connect(o.frequency);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 1100;
+      lp.frequency.value = 1000;
       lp.Q.value = 0.5;
       const g = ctx.createGain();
       g.gain.value = 0;
@@ -168,10 +168,10 @@
       lp.connect(g);
       g.connect(p);
       p.connect(output);
-      const dur = 7 + Math.random() * 9;
-      const peak = 0.02 + Math.random() * 0.02;
-      const fin = 2 + Math.random() * 1.5;
-      const fout = 2 + Math.random() * 1.5;
+      const dur = 8 + Math.random() * 9;
+      const peak = 0.015 + Math.random() * 0.015;
+      const fin = 2.5 + Math.random() * 1.5;
+      const fout = 2.5 + Math.random() * 1.5;
       g.gain.setValueAtTime(0, t);
       g.gain.linearRampToValueAtTime(peak, t + fin);
       g.gain.setValueAtTime(peak, t + dur - fout);
@@ -183,21 +183,50 @@
       track([o, l], [lp, g, p, lg]);
     }
 
+    function clink(t) {
+      const n = 1 + (Math.random() < 0.45 ? 1 : 0) + (Math.random() < 0.2 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const tt = t + i * (0.12 + Math.random() * 0.25);
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.value = 1400 + Math.random() * 1400;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 2200;
+        lp.Q.value = 0.7;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        const p = makePan();
+        o.connect(lp);
+        lp.connect(g);
+        g.connect(p);
+        p.connect(output);
+        const peak = 0.012 + Math.random() * 0.013;
+        const dec = 0.08 + Math.random() * 0.14;
+        g.gain.setValueAtTime(0, tt);
+        g.gain.linearRampToValueAtTime(peak, tt + 0.004 + Math.random() * 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, tt + dec);
+        o.start(tt);
+        o.stop(tt + dec + 0.05);
+        track([o], [lp, g, p]);
+      }
+    }
+
     function passBy(t) {
-      if (!hissGain || !hissFilter) return;
-      const up = 0.8 + Math.random() * 1.4;
-      const down = 1.6 + Math.random() * 2.6;
-      const peak = hissBase * (1.7 + Math.random() * 1.3);
-      const g = hissGain.gain;
+      if (!tireGain || !tireFilter) return;
+      const up = 1.5 + Math.random() * 1.5;
+      const down = 2.5 + Math.random() * 2.0;
+      const peak = tireBase * (1.5 + Math.random() * 0.8);
+      const g = tireGain.gain;
       g.cancelScheduledValues(t);
       g.setValueAtTime(g.value, t);
       g.linearRampToValueAtTime(peak, t + up);
-      g.linearRampToValueAtTime(hissBase, t + up + down);
-      const f = hissFilter.frequency;
+      g.linearRampToValueAtTime(tireBase, t + up + down);
+      const f = tireFilter.frequency;
       f.cancelScheduledValues(t);
       f.setValueAtTime(f.value, t);
-      f.linearRampToValueAtTime(2400 + Math.random() * 700, t + up);
-      f.linearRampToValueAtTime(1800, t + up + down);
+      f.linearRampToValueAtTime(900 + Math.random() * 300, t + up);
+      f.linearRampToValueAtTime(650, t + up + down);
     }
 
     function schedule(fn, firstLo, firstHi, lo, hi) {
@@ -215,30 +244,29 @@
     function start() {
       if (running) return;
       running = true;
-      const rumble = layer('brown', 10, 'lowpass', 160, 0.6, 0.5);
-      lfo(0.07, 0.18, rumble.g.gain);
-      lfo(0.113, 0.10, rumble.g.gain);
-      const hiss = layer('pink', 8, 'bandpass', 1800, 0.5, hissBase);
-      hissGain = hiss.g;
-      hissFilter = hiss.f;
-      lfo(0.09, 0.02, hiss.g.gain);
-      const murmur = layer('pink', 12, 'bandpass', 700, 1.2, 0.06);
-      lfo(0.21, 0.025, murmur.g.gain);
-      lfo(0.337, 0.015, murmur.g.gain);
-      const chatter = layer('pink', 6, 'bandpass', 2400, 2.0, 0.015);
-      lfo(3.1, 0.006, chatter.g.gain);
-      lfo(0.13, 0.006, chatter.g.gain);
+      const bed = layer('brown', 10, 'lowpass', 110, 0.5, 0.32);
+      lfo(0.05, 0.05, bed.g.gain);
+      lfo(0.083, 0.03, bed.g.gain);
+      const tires = layer('pink', 8, 'bandpass', 650, 0.6, tireBase);
+      tireGain = tires.g;
+      tireFilter = tires.f;
+      lfo(0.07, 0.006, tires.g.gain);
+      const cafe = layer('pink', 12, 'bandpass', 480, 1.1, 0.024);
+      lfo(0.19, 0.009, cafe.g.gain);
+      lfo(0.31, 0.006, cafe.g.gain);
+      lfo(2.3, 0.004, cafe.g.gain);
       const t = ctx.currentTime;
       output.gain.cancelScheduledValues(t);
       output.gain.setValueAtTime(0, t);
-      output.gain.linearRampToValueAtTime(1, t + 0.8);
+      output.gain.linearRampToValueAtTime(0.8, t + 1.2);
+      schedule(() => passBy(ctx.currentTime + 0.02), 4000, 10000, 9000, 22000);
       schedule(() => {
         const ht = ctx.currentTime + 0.05;
         horn(ht);
-        if (Math.random() < 0.35) horn(ht + 0.35 + Math.random() * 0.35);
-      }, 4000, 14000, 14000, 45000);
+        if (Math.random() < 0.25) horn(ht + 0.4 + Math.random() * 0.35);
+      }, 8000, 20000, 20000, 60000);
+      schedule(() => clink(ctx.currentTime + 0.03), 6000, 15000, 12000, 35000);
       schedule(() => siren(ctx.currentTime + 0.05), 45000, 120000, 90000, 240000);
-      schedule(() => passBy(ctx.currentTime + 0.02), 3000, 9000, 7000, 19000);
     }
 
     function stop() {
@@ -249,18 +277,18 @@
       const t = ctx.currentTime;
       output.gain.cancelScheduledValues(t);
       output.gain.setValueAtTime(output.gain.value, t);
-      output.gain.linearRampToValueAtTime(0, t + 0.15);
+      output.gain.linearRampToValueAtTime(0, t + 0.2);
       const os = sources, on = nodes, ol = live;
       sources = [];
       nodes = [];
       live = new Set();
-      hissGain = null;
-      hissFilter = null;
+      tireGain = null;
+      tireFilter = null;
       setTimeout(() => {
         os.forEach(s => { try { s.stop(); } catch(e) {} });
         on.forEach(n => { try { n.disconnect(); } catch(e) {} });
         ol.forEach(fn => fn());
-      }, 220);
+      }, 260);
     }
 
     return { output, start, stop };
