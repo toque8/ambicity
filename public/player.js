@@ -1,7 +1,7 @@
 (function() {
+  const select = document.getElementById('city-select');
   const container = document.getElementById('player-container');
   const title = document.getElementById('city-title');
-  const pickerMount = document.getElementById('camera-picker');
   let currentHls = null;
   let currentVideo = null;
   let streams = [];
@@ -281,10 +281,6 @@
     return { output, start, stop };
   }
 
-  const poster = document.createElement('div');
-  poster.className = 'cam-poster';
-  container.appendChild(poster);
-
   const controlsBar = document.createElement('div');
   controlsBar.className = 'bottom-controls';
   controlsBar.innerHTML = `
@@ -480,82 +476,16 @@
     if (firstGesture && currentVideo.paused) startPlayback();
   });
 
-  const picker = document.createElement('div');
-  picker.className = 'cam-picker';
-  const pickerBtn = document.createElement('button');
-  pickerBtn.type = 'button';
-  pickerBtn.className = 'cam-picker-btn';
-  pickerBtn.setAttribute('aria-haspopup', 'listbox');
-  pickerBtn.setAttribute('aria-expanded', 'false');
-  pickerBtn.innerHTML = `
-    <img class="cam-picker-thumb" alt="" referrerpolicy="no-referrer">
-    <span class="cam-picker-name"></span>
-    <svg class="cam-picker-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-  `;
-  const pickerPanel = document.createElement('div');
-  pickerPanel.className = 'cam-picker-panel';
-  pickerPanel.setAttribute('role', 'listbox');
-  pickerPanel.hidden = true;
-  picker.appendChild(pickerBtn);
-  picker.appendChild(pickerPanel);
-  pickerMount.appendChild(picker);
-
-  let pickerOpen = false;
-  function setPickerOpen(o) {
-    pickerOpen = o;
-    pickerPanel.hidden = !o;
-    pickerBtn.setAttribute('aria-expanded', String(o));
-  }
-  pickerBtn.addEventListener('click', () => setPickerOpen(!pickerOpen));
-  document.addEventListener('click', (e) => {
-    if (pickerOpen && !picker.contains(e.target)) setPickerOpen(false);
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && pickerOpen) setPickerOpen(false);
-  });
-
-  function buildPickerOptions() {
-    pickerPanel.innerHTML = '';
-    streams.forEach((cam, i) => {
-      const opt = document.createElement('button');
-      opt.type = 'button';
-      opt.className = 'cam-option';
-      opt.setAttribute('role', 'option');
-      opt.setAttribute('aria-selected', 'false');
-      const img = document.createElement('img');
-      img.className = 'cam-option-thumb';
-      img.alt = '';
-      img.loading = 'lazy';
-      img.referrerPolicy = 'no-referrer';
-      img.src = cam.thumbnail || '';
-      const name = document.createElement('span');
-      name.className = 'cam-option-name';
-      name.textContent = cam.city;
-      opt.appendChild(img);
-      opt.appendChild(name);
-      opt.addEventListener('click', () => {
-        setPickerOpen(false);
-        playCamera(i);
-      });
-      pickerPanel.appendChild(opt);
-    });
-  }
-
-  function refreshPicker() {
-    const cam = streams[currentIndex];
-    if (!cam) return;
-    pickerBtn.querySelector('.cam-picker-thumb').src = cam.thumbnail || '';
-    pickerBtn.querySelector('.cam-picker-name').textContent = cam.city;
-    pickerPanel.querySelectorAll('.cam-option').forEach((o, i) => {
-      o.setAttribute('aria-selected', String(i === currentIndex));
-    });
-  }
-
   fetch('/streams.json')
     .then(r => r.json())
     .then(data => {
       streams = data;
-      buildPickerOptions();
+      streams.forEach((camera, index) => {
+        const option = document.createElement('option');
+        option.value = index;
+        option.textContent = camera.city;
+        select.appendChild(option);
+      });
       let start = 0;
       try {
         const s = parseInt(localStorage.getItem('ambicity.cam'), 10);
@@ -596,7 +526,6 @@
     fatalCount = 0;
     title.textContent = camera.city;
     title.style.opacity = '1';
-    poster.style.backgroundImage = camera.thumbnail ? 'url("' + camera.thumbnail + '")' : 'none';
 
     const video = document.createElement('video');
     video.setAttribute('playsinline', '');
@@ -731,11 +660,11 @@
       video.src = apiUrl;
     }
 
-    refreshPicker();
     if (audioUnlocked) startPlayback();
     updateControls();
     updateFsIcon();
   }
 
+  select.addEventListener('change', function() { playCamera(this.value); });
   window.addEventListener('beforeunload', cleanup);
 })();
